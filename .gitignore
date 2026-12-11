@@ -32,9 +32,6 @@ __pycache__/
 *.pyc
 hello_kindle/server/dist/
 
-# 个人隐私
-pic/微信收款.png
-pic/支付宝收款.png
 
 # 临时预览文件
 pic/_*
