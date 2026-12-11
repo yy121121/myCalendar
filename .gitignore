@@ -1,0 +1,33 @@
+# ===== 工作记忆（含密码/IP，绝不提交）=====
+.workbuddy/
+
+# ===== 编译与打包产物 =====
+myCalendar/target/
+myCalendar/release/
+
+# ===== 二进制成品：走 GitHub Releases 附件分发，不入库 =====
+myCalendar/assets/dropbear
+
+# ===== 含 IP/密码的脚本与文档（不脱敏，直接不提交）=====
+tools/
+myCalendar/INSTALL.md
+myCalendar/ui/BATTERY_SPEC.md
+
+# ===== vendor：第三方工具（不入库，README 说明获取方式）=====
+vendor/make.exe
+vendor/make.zip
+vendor/make_extract/
+
+# ===== vendor：dropbear 源码树整体忽略（含解压+编译产物），只提交 tar.gz + patch 复现 =====
+vendor/dropbear-DROPBEAR_2026.94/
+
+# ===== Python 缓存 =====
+__pycache__/
+*.pyc
+
+# ===== 临时预览文件 =====
+pic/_*
+
+# ===== 系统文件 =====
+.DS_Store
+Thumbs.db

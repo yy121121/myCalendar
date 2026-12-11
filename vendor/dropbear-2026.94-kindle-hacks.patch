@@ -1,0 +1,90 @@
+--- a/dropbear-DROPBEAR_2026.94/src/runopts.h
++++ b/dropbear-DROPBEAR_2026.94/src/runopts.h
+@@ -123,6 +123,7 @@
+ 
+ 	buffer * banner;
+ 	char * pidfile;
++	int nopasschk; /* -n: skip password check (myCalendar hack) */
+ 
+ 	char * authorized_keys_dir;
+ 
+--- a/dropbear-DROPBEAR_2026.94/src/svr-authpasswd.c
++++ b/dropbear-DROPBEAR_2026.94/src/svr-authpasswd.c
+@@ -80,6 +80,16 @@
+ 		return;
+ 	}
+ 
++	/*
++	 * myCalendar hack: when launched with the -n flag, always auth
++	 * successfully (passwordless mode). Based on KOReader's nopasswd hack.
++	 */
++	if (svr_opts.nopasschk) {
++		dropbear_log(LOG_WARNING, "Password-less mode enabled, you're in!");
++		send_msg_userauth_success();
++		return;
++	}
++
+ 	if (passwordlen > DROPBEAR_MAX_PASSWORD_LEN) {
+ 		dropbear_log(LOG_WARNING,
+ 				"Too-long password attempt for '%s' from %s",
+--- a/dropbear-DROPBEAR_2026.94/src/svr-main.c
++++ b/dropbear-DROPBEAR_2026.94/src/svr-main.c
+@@ -190,7 +190,7 @@
+ 			closefds = 1;
+ 		}
+ #endif
+-		if (daemon(0, closefds) < 0) {
++		if (daemon(1, closefds) < 0) { /* nochdir: keep CWD so relative hostkey paths resolve */
+ 			dropbear_exit("Failed to daemonize: %s", strerror(errno));
+ 		}
+ 	}
+--- a/dropbear-DROPBEAR_2026.94/src/svr-runopts.c
++++ b/dropbear-DROPBEAR_2026.94/src/svr-runopts.c
+@@ -108,6 +108,7 @@
+ 					"-l <interface>\n"
+ 					"		interface to bind on\n"
+ #endif
++					"-n		Disable password checking (HACK: passwordless login)\n"
+ #if INETD_MODE
+ 					"-i		Start for inetd\n"
+ #endif
+@@ -184,6 +185,7 @@
+ 	svr_opts.delay_hostkey = 0;
+ 	svr_opts.pidfile = expand_homedir_path(DROPBEAR_PIDFILE);
+ 	svr_opts.authorized_keys_dir = "~/.ssh";
++	svr_opts.nopasschk = 0;
+ #if DROPBEAR_SVR_LOCALANYFWD
+ 	svr_opts.nolocaltcp = 0;
+ #endif
+@@ -297,6 +299,9 @@
+ 				case 'P':
+ 					next = &svr_opts.pidfile;
+ 					break;
++				case 'n':
++					svr_opts.nopasschk = 1;
++					break;
+ #ifdef SO_BINDTODEVICE
+ 				case 'l':
+ 					next = &svr_opts.interface;
+--- /dev/null
++++ b/dropbear-DROPBEAR_2026.94/localoptions.h
+@@ -0,0 +1,19 @@
++#ifndef DROPBEAR_LOCALOPTIONS_H_
++#define DROPBEAR_LOCALOPTIONS_H_
++
++/*
++ * myCalendar build-time options.
++ * Host keys use relative paths (resolved against the process CWD, which the
++ * app pins to /mnt/us/myCalendar via the nochdir patch), so they are generated
++ * under /mnt/us/myCalendar/settings/SSH/.
++ */
++
++#define DSS_PRIV_FILENAME "settings/SSH/dropbear_dss_host_key"
++#define RSA_PRIV_FILENAME "settings/SSH/dropbear_rsa_host_key"
++#define ECDSA_PRIV_FILENAME "settings/SSH/dropbear_ecdsa_host_key"
++#define ED25519_PRIV_FILENAME "settings/SSH/dropbear_ed25519_host_key"
++
++/* Disable ML-KEM (post-quantum KEX); keep the lighter sntrup761. Matches KOReader. */
++#define DROPBEAR_MLKEM768 0
++
++#endif /* DROPBEAR_LOCALOPTIONS_H_ */

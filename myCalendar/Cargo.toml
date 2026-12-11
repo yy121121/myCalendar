@@ -1,0 +1,24 @@
+[package]
+name = "my_calendar"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+libc = "0.2"
+qrcode = "0.14"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "1.18.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "unstable-fontique-011"] }
+# 交叉编译到 musl 时无系统 fontconfig，走 dlopen 模式（编译期不链接、运行时按需加载）
+fontique = { version = "0.11.1", default-features = false, features = ["fontconfig-dlopen"] }
+# 外层 slint 未转发 image-decoders，直接依赖内层 crate 启用 PNG/JPEG 解码（Image::load_from_path）
+i-slint-core = { version = "1.18.1", features = ["image-decoders"] }
+
+[build-dependencies]
+slint-build = { version = "1.18.1", features = ["sdf-fonts"] }
+
+[profile.release]
+strip = true
+opt-level = "z"
+lto = true
+panic = "abort"

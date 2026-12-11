@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>我的日历 · 管理</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; background: #f5f5f5; color: #222; padding: 12px; }
+  h1 { font-size: 18px; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab { flex: 1; padding: 10px 0; text-align: center; background: #e0e0e0; border-radius: 8px; cursor: pointer; font-size: 15px; }
+  .tab.active { background: #222; color: #fff; }
+  .panel { display: none; background: #fff; border-radius: 10px; padding: 16px; }
+  .panel.active { display: block; }
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 13px; color: #666; margin-bottom: 6px; }
+  .field input[type=text], .field input[type=password], .field input[type=number] {
+    width: 100%; padding: 10px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px;
+  }
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .row input[type=checkbox] { width: 22px; height: 22px; }
+  .row .txt { flex: 1; padding: 9px; font-size: 15px; border: 1px solid #ccc; border-radius: 6px; }
+  .row .del { background: #e53935; color: #fff; border: none; border-radius: 6px; padding: 9px 12px; font-size: 13px; cursor: pointer; min-width: 46px; }
+  .todo-item { margin-bottom: 16px; border-bottom: 1px solid #eee; padding-bottom: 12px; }
+  .subs { margin: 6px 0 6px 30px; }
+  .sub-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .sub-row input[type=checkbox] { width: 18px; height: 18px; }
+  .sub-row .txt { flex: 1; padding: 7px; font-size: 14px; border: 1px solid #ddd; border-radius: 5px; }
+  .sub-row .del { background: #e53935; color: #fff; border: none; border-radius: 5px; padding: 7px 10px; font-size: 12px; cursor: pointer; min-width: 46px; }
+  .btn-add-sub { margin-left: 30px; padding: 6px 12px; font-size: 13px; background: #e8f0fe; color: #1a73e8; border: none; border-radius: 5px; cursor: pointer; }
+  button.primary { width: 100%; padding: 12px; font-size: 16px; background: #222; color: #fff; border: none; border-radius: 8px; cursor: pointer; }
+  button.ghost { padding: 10px 16px; font-size: 14px; background: #e0e0e0; border: none; border-radius: 6px; cursor: pointer; }
+  .hint { font-size: 12px; color: #999; margin-top: 8px; }
+  .msg { font-size: 13px; margin-top: 8px; min-height: 18px; }
+  .msg.ok { color: #2e7d32; }
+  .msg.err { color: #c62828; }
+  /* 天气城市 tab */
+  .city-current { background: #eef2f7; border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; font-size: 14px; }
+  .city-current b { color: #1a73e8; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .chip { padding: 7px 13px; font-size: 14px; border: 1px solid #ccc; border-radius: 999px; background: #fff; cursor: pointer; user-select: none; }
+  .chip.cur { background: #222; color: #fff; border-color: #222; }
+  .subtle { font-size: 12px; color: #888; margin: 16px 0 6px; }
+  .checkbox-line { display: flex; align-items: center; gap: 8px; }
+  .checkbox-line input { width: 22px; height: 22px; }
+  .pathbar { background: #eef2f7; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .pathbar .lbl { font-size: 12px; color: #666; margin-bottom: 4px; }
+  .pathbar .val { font-family: monospace; font-size: 14px; word-break: break-all; }
+  .pathbar .saved { font-size: 11px; color: #1a73e8; margin-left: 8px; }
+  .fsrow { display: grid; grid-template-columns: 1fr 76px 56px; gap: 8px; align-items: center; padding: 9px 12px; border-top: 1px solid #eee; font-size: 14px; }
+  .fsrow.head { background: #f7f7f7; color: #666; font-size: 12px; border-top: none; }
+  .fsname { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fsname:hover { color: #1a73e8; }
+  .fssize { color: #888; font-size: 12px; }
+  .fsdel { background: #e53935; color: #fff; border: none; border-radius: 5px; padding: 6px 8px; font-size: 12px; cursor: pointer; }
+  .btn-sm { padding: 8px 12px; font-size: 13px; background: #e0e0e0; border: none; border-radius: 6px; cursor: pointer; }
+  .btn-sm.blue { background: #e8f0fe; color: #1a73e8; }
+  .upload-zone { border: 2px dashed #bbb; border-radius: 10px; padding: 16px; text-align: center; margin-top: 12px; }
+  .progress-card { background: #fafafa; border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; }
+  .progress-top { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 6px; }
+  .progress-track { height: 8px; background: #e0e0e0; border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; background: #1a73e8; width: 0%; transition: width .2s; }
+  .progress-fill.done { background: #2e7d32; }
+  .progress-meta { display: flex; justify-content: space-between; font-size: 12px; color: #888; margin-top: 5px; }
+  .overlay { display: none; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.45); z-index: 10; align-items: center; justify-content: center; padding: 16px; }
+  .overlay.show { display: flex; }
+  .dialog { background: #fff; border-radius: 12px; padding: 20px; width: 100%; max-width: 420px; }
+  .dialog h2 { font-size: 17px; margin-bottom: 12px; }
+  .dialog .target { font-family: monospace; font-size: 13px; background: #f5f5f5; padding: 10px; border-radius: 6px; word-break: break-all; margin-bottom: 10px; }
+  .dialog .warn { background: #ffebee; color: #c62828; font-size: 13px; padding: 10px; border-radius: 6px; margin-bottom: 14px; line-height: 1.5; }
+  .dialog .btns { display: flex; gap: 10px; }
+  .dialog .btns button { flex: 1; padding: 12px; font-size: 15px; border: none; border-radius: 8px; cursor: pointer; }
+  .dialog .btn-cancel { background: #e0e0e0; }
+  .dialog .btn-ok { background: #c62828; color: #fff; }
+  .dialog .btn-ok:disabled { background: #ef9a9a; cursor: not-allowed; }
+  body { position: relative; }
+</style>
+</head>
+<body>
+  <h1>我的日历 · 管理</h1>
+  <div class="tabs">
+    <div class="tab active" data-tab="todos">待办 todos</div>
+    <div class="tab" data-tab="upload">上传</div>
+    <div class="tab" data-tab="city">天气城市</div>
+    <div class="tab" data-tab="ssh">SSH 配置</div>
+  </div>
+
+  <div class="panel" id="panel-city">
+    <div class="city-current">当前城市：<b id="cur-city">—</b></div>
+    <div class="field">
+      <label>城市名称（支持到县 / 区一级）</label>
+      <input type="text" id="city-input" placeholder="如：长沙县 / 昆山市 / 28.23,113.08">
+    </div>
+    <div class="subtle">常用城市（点击填入）</div>
+    <div class="chips" id="city-chips"></div>
+    <div style="height:16px"></div>
+    <button class="primary" onclick="saveCity()">保存城市</button>
+    <div class="msg" id="city-msg"></div>
+    <div class="hint">写法：中文名带「县/市/区」后缀最准，如 长沙县、昆山市、岳麓区；也可用拼音或经纬度（纬度,经度）。重名地名请用「省市+县名」或经纬度避免定位错。城市存于 Kindle 本机，与「设置 → 天气城市」选择保持一致，保存后下次刷新天气生效。</div>
+  </div>
+
+  <div class="panel" id="panel-ssh">
+    <div class="field">
+      <label>SSH 端口</label>
+      <input type="number" id="ssh-port" value="2222">
+    </div>
+    <div class="field checkbox-line">
+      <input type="checkbox" id="ssh-nopass">
+      <label style="margin:0">免密登录（不校验密码）</label>
+    </div>
+    <div class="field" id="pw-field">
+      <label>密码</label>
+      <input type="password" id="ssh-password" placeholder="免密时忽略">
+    </div>
+    <button class="primary" onclick="saveSsh()">保存 SSH 配置</button>
+    <div class="msg" id="ssh-msg"></div>
+    <div class="hint">保存后若 SSH 已开启将立即生效。</div>
+  </div>
+
+  <div class="panel active" id="panel-todos">
+    <div id="todos-list"></div>
+    <button class="ghost" onclick="addTodo()">+ 添加待办</button>
+    <div style="height:12px"></div>
+    <button class="primary" onclick="saveTodos()">保存待办</button>
+    <div class="msg" id="todos-msg"></div>
+    <div class="hint">主项与细项均可勾选/编辑/删除、添加细项；保存后 Kindle 端刷新可见。</div>
+  </div>
+
+  <div class="panel" id="panel-upload">
+    <div class="pathbar">
+      <div class="lbl">当前目录 · 点击文件夹名进入<span class="saved" id="fs-saved"></span></div>
+      <div class="val" id="fs-path">/mnt/us/</div>
+    </div>
+    <div style="display:flex; gap:8px; margin-bottom:10px; align-items:center;">
+      <button class="btn-sm" onclick="fsGoUp()">↑ 上级</button>
+      <button class="btn-sm blue" onclick="fsMkdir()">+ 新建文件夹</button>
+      <button class="btn-sm" onclick="fsRefresh()">刷新</button>
+      <span style="font-size:12px; color:#999; margin-left:auto;">删除需确认</span>
+    </div>
+    <div id="fs-list" style="border:1px solid #eee; border-radius:8px; overflow:hidden;"></div>
+    <div class="upload-zone">
+      <div style="font-size:14px; margin-bottom:8px;">选择文件（可多选）</div>
+      <div style="font-size:12px; color:#888; margin-bottom:10px;">上传到当前目录 · 单文件上限 50 MB</div>
+      <input type="file" id="fs-files" multiple onchange="onFilesPicked()">
+      <div style="font-size:12px; color:#888; margin-top:8px;" id="fs-picked">未选择文件</div>
+      <button class="primary" style="margin-top:10px;" onclick="startUpload()">开始上传</button>
+    </div>
+    <div id="fs-progress" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="overlay" id="confirm-overlay">
+    <div class="dialog">
+      <h2>确认删除</h2>
+      <div class="target" id="confirm-target"></div>
+      <div class="warn" id="confirm-warn"></div>
+      <div class="btns">
+        <button class="btn-cancel" onclick="closeConfirm()">取消</button>
+        <button class="btn-ok" id="confirm-ok" disabled>确定 (3s)</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+var cache = { ssh_port: 2222, ssh_no_password: true, ssh_password: "", todos: [] };
+
+// 生成 YYYY-MM-DD HH:MM 完成时间（与 Kindle 端格式一致）
+function nowStamp() {
+  var d = new Date();
+  function p(n){ return n < 10 ? '0' + n : '' + n; }
+  return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+// 勾选变化时同步 done_at
+function setDone(obj, checked) {
+  obj.done = checked;
+  obj.done_at = checked ? nowStamp() : '';
+}
+// 勾选主项：级联所有子项同步
+function toggleTodoMain(i, checked) {
+  var t = cache.todos[i];
+  setDone(t, checked);
+  (t.subtasks || []).forEach(function(s){ setDone(s, checked); });
+  renderTodos();
+}
+// 勾选子项：重算主项（全部完成→主项完成；部分→主项未完成）
+function toggleTodoSub(i, j, checked) {
+  var t = cache.todos[i];
+  setDone(t.subtasks[j], checked);
+  var subs = t.subtasks || [];
+  var allDone = subs.length > 0 && subs.every(function(s){ return s.done; });
+  if (allDone) {
+    setDone(t, true);
+  } else {
+    t.done = false;
+    t.done_at = '';
+  }
+  renderTodos();
+}
+
+// ==================== 文件管理 ====================
+var FS_ROOT = '/mnt/us';
+var fsPath = localStorage.getItem('mycal_fs_path') || FS_ROOT;
+var fsLoaded = false;
+var pendingDelete = null;
+var confirmTimer = null;
+
+function fsSavePath() {
+  localStorage.setItem('mycal_fs_path', fsPath);
+  document.getElementById('fs-saved').textContent = '· 已记住上次目录';
+}
+
+function fsRefresh() {
+  fetch('/web/fs/list?path=' + encodeURIComponent(fsPath)).then(function(r){ return r.json(); }).then(function(d){
+    if (d.ok === false) { showMsg('todos-msg', '目录读取失败：'+d.error, false); return; }
+    fsPath = d.path;
+    fsLoaded = true;
+    fsSavePath();
+    document.getElementById('fs-path').textContent = fsPath;
+    renderFs(d.items);
+  }).catch(function(){ showMsg('todos-msg', '目录读取失败', false); });
+}
+
+function fmtSize(n) {
+  if (n === 0) return '—';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n/1024).toFixed(1) + ' KB';
+  return (n/1048576).toFixed(1) + ' MB';
+}
+
+function renderFs(items) {
+  var list = document.getElementById('fs-list');
+  list.innerHTML = '';
+  var head = document.createElement('div');
+  head.className = 'fsrow head';
+  head.innerHTML = '<span>名称</span><span>大小</span><span style="text-align:right;">操作</span>';
+  list.appendChild(head);
+  items.forEach(function(it){
+    var row = document.createElement('div');
+    row.className = 'fsrow';
+    var name = document.createElement('span');
+    name.className = 'fsname';
+    name.textContent = (it.is_dir ? '▸ ' : '  ') + it.name + (it.is_dir ? '/' : '');
+    name.title = it.name;
+    if (it.is_dir) {
+      name.onclick = function(){
+        fsPath = (fsPath === '/' ? '' : fsPath) + '/' + it.name;
+        fsRefresh();
+      };
+    }
+    var size = document.createElement('span');
+    size.className = 'fssize';
+    size.textContent = fmtSize(it.size);
+    var del = document.createElement('button');
+    del.className = 'fsdel'; del.textContent = 'Del';
+    del.onclick = function(){ askDelete(fsPath + '/' + it.name, it.is_dir); };
+    row.appendChild(name); row.appendChild(size); row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+function fsGoUp() {
+  if (fsPath === FS_ROOT) return;
+  var parent = fsPath.substring(0, fsPath.lastIndexOf('/'));
+  fsPath = parent || FS_ROOT;
+  fsRefresh();
+}
+
+function fsMkdir() {
+  var name = prompt('新文件夹名称：');
+  if (!name || name.indexOf('/') >= 0) return;
+  post('/web/fs/mkdir', {path: fsPath + '/' + name}, 'todos-msg', '已创建').then(fsRefresh);
+}
+
+// 删除确认：先问后端统计文件数，再弹确认框（含大目录红字警告 + 3s 倒计时）
+function askDelete(path, isDir) {
+  var go = function(count){
+    pendingDelete = path;
+    document.getElementById('confirm-target').textContent = path;
+    var warn = document.getElementById('confirm-warn');
+    var msg = '删除后不可恢复。' + (isDir ? '若为文件夹，将连同其中所有文件一起删除。' : '');
+    if (isDir && count > 50) {
+      msg = '该文件夹含 ' + count + ' 个条目，将全部删除！此操作不可恢复，请务必确认。';
+    }
+    warn.textContent = msg;
+    warn.style.display = 'block';
+    var ok = document.getElementById('confirm-ok');
+    ok.disabled = true;
+    var left = 3;
+    ok.textContent = '确定 (' + left + 's)';
+    document.getElementById('confirm-overlay').classList.add('show');
+    if (confirmTimer) clearInterval(confirmTimer);
+    confirmTimer = setInterval(function(){
+      left--;
+      if (left <= 0) {
+        clearInterval(confirmTimer);
+        ok.disabled = false;
+        ok.textContent = '确定';
+      } else {
+        ok.textContent = '确定 (' + left + 's)';
+      }
+    }, 1000);
+  };
+  if (isDir) {
+    fetch('/web/fs/count?path=' + encodeURIComponent(path)).then(function(r){ return r.json(); })
+      .then(function(d){ go(d.count || 0); }).catch(function(){ go(0); });
+  } else {
+    go(0);
+  }
+}
+
+function closeConfirm() {
+  document.getElementById('confirm-overlay').classList.remove('show');
+  pendingDelete = null;
+  if (confirmTimer) { clearInterval(confirmTimer); confirmTimer = null; }
+}
+
+document.getElementById('confirm-ok').onclick = function(){
+  if (!pendingDelete) return;
+  var path = pendingDelete;
+  closeConfirm();
+  post('/web/fs/delete', {path: path}, 'todos-msg', '已删除').then(fsRefresh);
+};
+
+// 上传：XHR 支持上传进度；进度卡片只更新自身 DOM（局部更新，不重绘整页）
+function onFilesPicked() {
+  var files = document.getElementById('fs-files').files;
+  var total = 0;
+  for (var i=0;i<files.length;i++) total += files[i].size;
+  document.getElementById('fs-picked').textContent = '已选 ' + files.length + ' 个文件 · 共 ' + fmtSize(total);
+}
+
+function startUpload() {
+  var files = document.getElementById('fs-files').files;
+  if (!files.length) { showMsg('todos-msg', '请先选择文件', false); return; }
+  var box = document.getElementById('fs-progress');
+  box.innerHTML = '';
+  for (var i=0;i<files.length;i++) {
+    var card = document.createElement('div');
+    card.className = 'progress-card';
+    card.id = 'pcard-' + i;
+    card.innerHTML = '<div class="progress-top"><span>' + files[i].name + '</span><span class="pct">0%</span></div>' +
+      '<div class="progress-track"><div class="progress-fill" id="pfill-' + i + '"></div></div>' +
+      '<div class="progress-meta"><span class="pstatus">等待中</span><span class="pbytes">0 / ' + fmtSize(files[i].size) + '</span></div>';
+    box.appendChild(card);
+  }
+  uploadNext(files, 0);
+}
+
+function uploadNext(files, idx) {
+  if (idx >= files.length) {
+    var done = document.createElement('div');
+    done.style.cssText = 'font-size:13px;color:#2e7d32;margin-top:8px;';
+    done.textContent = '✓ ' + files.length + ' 个文件已上传';
+    document.getElementById('fs-progress').appendChild(done);
+    fsRefresh();
+    return;
+  }
+  var f = files[idx];
+  var fill = document.getElementById('pfill-' + idx);
+  var pct = document.querySelector('#pcard-' + idx + ' .pct');
+  var status = document.querySelector('#pcard-' + idx + ' .pstatus');
+  var bytes = document.querySelector('#pcard-' + idx + ' .pbytes');
+  status.textContent = '上传中';
+  var fd = new FormData();
+  fd.append('file', f, f.name);
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', '/web/fs/upload?path=' + encodeURIComponent(fsPath), true);
+  var started = Date.now();
+  xhr.upload.onprogress = function(e){
+    if (!e.lengthComputable) return;
+    var p = Math.round(e.loaded * 100 / e.total);
+    fill.style.width = p + '%';
+    pct.textContent = p + '%';
+    bytes.textContent = fmtSize(e.loaded) + ' / ' + fmtSize(e.total);
+    var secs = (Date.now() - started) / 1000;
+    if (secs > 0.3) status.textContent = '上传中 · ' + fmtSize(Math.round(e.loaded/secs)) + '/s';
+  };
+  xhr.onload = function(){
+    if (xhr.status === 200) {
+      fill.style.width = '100%'; fill.className = 'progress-fill done';
+      pct.textContent = '100%'; status.textContent = '完成';
+      uploadNext(files, idx + 1);
+    } else {
+      status.textContent = '失败';
+      showMsg('todos-msg', '上传失败：' + f.name, false);
+      uploadNext(files, idx + 1);
+    }
+  };
+  xhr.onerror = function(){
+    status.textContent = '失败';
+    showMsg('todos-msg', '网络错误：' + f.name, false);
+    uploadNext(files, idx + 1);
+  };
+  xhr.send(fd);
+}
+
+function switchTab(name) {
+  if (name === 'upload' && !fsLoaded) fsRefresh();
+
+  document.querySelectorAll('.tab').forEach(function(t){ t.classList.toggle('active', t.dataset.tab===name); });
+  document.querySelectorAll('.panel').forEach(function(p){ p.classList.remove('active'); });
+  document.getElementById('panel-'+name).classList.add('active');
+}
+document.querySelectorAll('.tab').forEach(function(t){
+  t.onclick = function(){ switchTab(t.dataset.tab); };
+});
+document.getElementById('ssh-nopass').onchange = function(){
+  document.getElementById('pw-field').style.display = this.checked ? 'none' : 'block';
+};
+document.getElementById('city-input').oninput = function(){
+  document.getElementById('city-msg').textContent = '';
+  renderCityChips();
+};
+
+function loadApi() {
+  fetch('/web/api').then(function(r){ return r.json(); }).then(function(d){
+    cache = d;
+    document.getElementById('ssh-port').value = d.ssh_port;
+    document.getElementById('ssh-nopass').checked = d.ssh_no_password;
+    document.getElementById('ssh-password').value = d.ssh_password || '';
+    document.getElementById('pw-field').style.display = d.ssh_no_password ? 'none' : 'block';
+    document.getElementById('city-input').value = d.city || '';
+    document.getElementById('cur-city').textContent = d.city || '—';
+    renderCityChips();
+    renderTodos();
+  }).catch(function(){ showMsg('todos-msg', '加载失败', false); });
+}
+
+function renderTodos() {
+  var list = document.getElementById('todos-list');
+  list.innerHTML = '';
+  cache.todos.forEach(function(t, i){
+    var item = document.createElement('div');
+    item.className = 'todo-item';
+
+    // 主项：勾选 / 编辑 / 删除
+    var row = document.createElement('div');
+    row.className = 'row';
+    var cb = document.createElement('input');
+    cb.type = 'checkbox'; cb.checked = t.done; cb.onchange = function(){ toggleTodoMain(i, cb.checked); };
+    // 半选态：有子项且部分完成时显示横杠
+    var nDone = (t.subtasks || []).filter(function(s){ return s.done; }).length;
+    cb.indeterminate = (t.subtasks || []).length > 0 && nDone > 0 && nDone < t.subtasks.length;
+    var txt = document.createElement('input');
+    txt.type = 'text'; txt.className = 'txt'; txt.value = t.text || '';
+    txt.onchange = function(){ cache.todos[i].text = txt.value; };
+    var del = document.createElement('button');
+    del.className = 'del'; del.textContent = 'Del'; del.onclick = function(){ cache.todos.splice(i,1); renderTodos(); };
+    row.appendChild(cb); row.appendChild(txt); row.appendChild(del);
+    item.appendChild(row);
+
+    // 细项列表：勾选 / 编辑 / 删除
+    if (!t.subtasks) t.subtasks = [];
+    var subs = document.createElement('div');
+    subs.className = 'subs';
+    t.subtasks.forEach(function(s, j){
+      var srow = document.createElement('div');
+      srow.className = 'sub-row';
+      var scb = document.createElement('input');
+      scb.type = 'checkbox'; scb.checked = s.done; scb.onchange = function(){ toggleTodoSub(i, j, scb.checked); };
+      var stxt = document.createElement('input');
+      stxt.type = 'text'; stxt.className = 'txt'; stxt.value = s.text || '';
+      stxt.onchange = function(){ cache.todos[i].subtasks[j].text = stxt.value; };
+      var sdel = document.createElement('button');
+      sdel.className = 'del'; sdel.textContent = 'Del'; sdel.onclick = function(){ cache.todos[i].subtasks.splice(j,1); renderTodos(); };
+      srow.appendChild(scb); srow.appendChild(stxt); srow.appendChild(sdel);
+      subs.appendChild(srow);
+    });
+    item.appendChild(subs);
+
+    // 添加细项
+    var addSub = document.createElement('button');
+    addSub.className = 'btn-add-sub'; addSub.textContent = '+ 添加细项';
+    addSub.onclick = function(){
+      cache.todos[i].subtasks.push({ id: 's' + Date.now(), text: '', done: false, done_at: '' });
+      renderTodos();
+    };
+    item.appendChild(addSub);
+
+    list.appendChild(item);
+  });
+}
+
+function addTodo() {
+  cache.todos.push({ id: 't' + Date.now(), text: '', done: false, done_at: '', subtasks: [] });
+  renderTodos();
+}
+
+var CITY_PRESETS = ['北京','上海','广州','深圳','成都','杭州','武汉','西安','南京','重庆','天津','长沙','岳阳','郑州','济南'];
+function renderCityChips() {
+  var box = document.getElementById('city-chips');
+  box.innerHTML = '';
+  var cur = document.getElementById('city-input').value.trim();
+  CITY_PRESETS.forEach(function(c){
+    var s = document.createElement('span');
+    s.className = 'chip' + (c === cur ? ' cur' : '');
+    s.textContent = c;
+    s.onclick = function(){
+      document.getElementById('city-input').value = c;
+      document.getElementById('city-msg').textContent = '';
+      renderCityChips();
+    };
+    box.appendChild(s);
+  });
+}
+function saveCity() {
+  var v = document.getElementById('city-input').value.trim();
+  if (!v) { showMsg('city-msg', '请输入城市名', false); return; }
+  post('/web/city', {city: v}, 'city-msg', '城市已保存：' + v + '（下次刷新天气生效）')
+    .then(function(r){
+      if (r.ok) {
+        document.getElementById('cur-city').textContent = v;
+        renderCityChips();
+      }
+    });
+}
+
+function saveSsh() {
+  var body = {
+    port: parseInt(document.getElementById('ssh-port').value, 10) || 2222,
+    no_password: document.getElementById('ssh-nopass').checked,
+    password: document.getElementById('ssh-password').value
+  };
+  post('/web/ssh', body, 'ssh-msg', 'SSH 配置已保存');
+}
+
+function saveTodos() {
+  post('/web/todos', cache.todos, 'todos-msg', '待办已保存');
+}
+
+function post(url, data, msgId, okText) {
+  return fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(data) })
+    .then(function(r){ return r.json(); })
+    .then(function(r){ showMsg(msgId, r.ok ? okText : ('失败：'+r.error), r.ok); return r; })
+    .catch(function(){ showMsg(msgId, '网络错误', false); return {ok:false}; });
+}
+
+function showMsg(id, text, ok) {
+  var m = document.getElementById(id);
+  m.textContent = text;
+  m.className = 'msg ' + (ok ? 'ok' : 'err');
+}
+
+loadApi();
+</script>
+</body>
+</html>

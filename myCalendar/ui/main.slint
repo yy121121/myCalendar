@@ -1,0 +1,1023 @@
+// Kindle Paperwhite 5 三段式界面：时间日期 / 万年历 / 待办事项
+// 屏幕 1072x1448，8bpp 灰度。
+
+
+export struct CalendarCell {
+    day: string,
+    lunar: string,
+    in_month: bool,
+    is_today: bool,
+}
+
+export struct TodoItem {
+    id: string,
+    text: string,
+    done: bool,
+    // 主项半选态：有子项且部分完成（用于显示中间态勾选框）
+    partial: bool,
+    strike_width: length,
+    done_at: string,
+    // 0 = 主项待办，1 = 细项
+    kind: int,
+    // 全局主项索引（勾选回调定位用）
+    todo_index: int,
+    // 细项索引（主项为 -1）
+    sub_index: int,
+    // 细项标记（①②③…；主项为空串）
+    mark: string,
+    // 页内 y 偏移（主项 84px 步进，细项 54px 步进）
+    row_y: length,
+}
+
+export component App inherits Window {
+    in-out property <float> sx: 1.0;
+    in-out property <float> sy: 1.0;
+    background: white;
+    default-font-family: "MyCal Sans SC";
+    preferred-width: 1072px * root.sx;
+    preferred-height: 1448px * root.sy;
+
+    // ---------- 第一行：时间 / 日期 / 天气 ----------
+    in-out property <string> clock_h: "--";
+    in-out property <string> clock_m: "--";
+    // 冒号动态偏移：按小时末位/分钟首位的真实墨迹边缘居中（单位基准像素）
+    in-out property <float> colon-offset: 0;
+    in-out property <string> ampm: "";
+    in-out property <brush> clock_color: black;
+    in-out property <string> date_text: "";
+    in-out property <string> weekday_text: "";
+    in-out property <string> city: "长沙";
+    in-out property <string> weather_brief: "";
+    in-out property <image> weather_symbol;
+    // 右上角电池：percent < 0 表示不显示（属性名避开 Slint 内置的 battery-percent）
+    in-out property <int> dev_battery_percent: -1;
+    in-out property <bool> dev_battery_charging: false;
+
+    // ---------- 第二行：万年历 ----------
+    in-out property <string> calendar_title: "";
+    in-out property <[CalendarCell]> calendar_cells;
+
+    // ---------- 第三行：待办 ----------
+    in-out property <[TodoItem]> todo_items;
+    in-out property <string> todo_done_text: "0";
+    in-out property <string> todo_total_text: "0";
+    in-out property <string> todo_page_text: "";
+    in-out property <bool> todo_has_prev: false;
+    in-out property <bool> todo_has_next: false;
+    // 左下角：设备运行/休眠状态标识
+    in-out property <string> power_state_text: "";
+    // 背光（灯泡）按钮：true = 背光已开启
+    in-out property <bool> backlight_on: false;
+    // 夜间模式（黑白反色）：true = 界面整体反色
+    in-out property <bool> night_mode: false;
+    // 背光当前亮度档位（0~24，与 Kindle 系统一致，共 25 档）
+    in-out property <int> backlight_level: 0;
+    // 背光亮度占比 0.0~1.0（用于滑动条长度）
+    in-out property <float> backlight_ratio: 0.0;
+    // 背光档位文本（显示在滑块上方，与系统一致）
+    in-out property <string> backlight_level_text: "0";
+    // 色温（自然光，仅 Oasis3 等支持机型显示）：0~24 共25级
+    in-out property <bool> amber_available: false;
+    in-out property <int> amber_level: 0;
+    in-out property <float> amber_ratio: 0.0;
+    in-out property <string> amber_level_text: "0";
+    // 亮度/色温弹出框：点灯泡弹出，浮在按钮正上方；触摸外部或 7 秒无调节自动收起
+    in-out property <bool> light_popup_open: false;
+
+    // ---------- 设置弹窗 ----------
+    in-out property <bool> settings_open: false;
+    // 当前选中的间隔（秒）；UI 用它判断哪个按钮反白
+    in-out property <int> clock_interval: 60;
+    in-out property <int> weather_interval: 86400;
+    // 天气城市（本机下拉框 + Web tab 共用，运行时从 settings.json 读）
+    in-out property <string> weather_city: "长沙";
+    // 城市选择面板开关
+    in-out property <bool> city_panel_open: false;
+    // SSH 远程登录开关
+    in-out property <bool> ssh_enabled: false;
+    // SSH 免密登录
+    in-out property <bool> ssh_no_password: false;
+    // SSH 信息显示
+    in-out property <string> ssh_ip: "";
+    in-out property <string> ssh_port: "2222";
+    in-out property <string> ssh_password: "";
+    // Web 管理开关
+    in-out property <bool> web_enabled: false;
+    // Web 链接地址
+    in-out property <string> web_url: "";
+    // Web 二维码图片
+    in-out property <image> qr_image;
+
+    // ---------- 关于对话框 ----------
+    in-out property <bool> about_open: false;
+    // 版本号 / 机型 / 系统 / 固件 / 编译日期（运行时填充）
+    in-out property <string> about_version: "";
+    in-out property <string> about_model: "";
+    in-out property <string> about_system: "";
+    in-out property <string> about_firmware: "";
+    in-out property <string> about_build_date: "";
+
+    // ---------- 回调 ----------
+    callback refresh_requested();
+    callback quit_requested();
+    callback settings_requested();
+    callback prev_month();
+    callback next_month();
+    callback todo_toggled(int);
+    // 勾选细项：参数为（全局主项索引, 细项索引）
+    callback todo_sub_toggled(int, int);
+    callback todo_prev_page();
+    callback todo_next_page();
+    // 设置弹窗：选择间隔（秒）/ 关闭
+    callback settings_pick_clock(int);
+    callback settings_pick_weather(int);
+    // 天气城市：打开选择面板 / 选中某城市 / 关闭面板
+    callback city_panel_open_requested();
+    callback city_picked(string);
+    callback city_panel_close();
+    callback settings_close();
+    // SSH 开关
+    callback ssh_toggle();
+    // SSH 免密切换
+    callback ssh_no_password_toggle();
+    // Web 管理开关
+    callback web_toggle();
+    // 背光开关
+    callback backlight_toggle();
+    // 夜间模式开关（黑白反色）
+    callback night_toggle();
+    // 拖动亮度条（参数为轨道内偏移 0~200）
+    callback backlight_drag(float);
+    // 按下滑块（记录抓取点，用于跟手拖动）
+    callback backlight_grab(float);
+    // 松手（参数为轨道内偏移；纯点击时据此定位）
+    callback backlight_release(float);
+    // 色温滑动条（与亮度同样的拖动语义）
+    callback amber_grab(float);
+    callback amber_drag(float);
+    callback amber_release(float);
+    // 关闭亮度弹出框（触摸框外蒙层）
+    callback light_popup_close();
+    // 关于对话框：打开 / 关闭
+    callback about_requested();
+    callback about_close();
+
+    // ================= 第一行：时间区（y 95~310） =================
+    // 注：顶部 0~90 是 Kindle 系统状态栏（WiFi + 电池 + 电量），应用内容从 y=95 开始
+    //
+    // 右上角完全复刻系统状态栏（实测自原生 framebuffer，2026-11-30 21:31 于设备当前状态采集）：
+    //   WiFi 图标  x=861~894
+    //   百分比文字 x=919~977（"87%" 分 8:919~933 / 7:936~949 / %:953~977），y=40~59
+    //   电池图标  x=986~1046 / y=37~65
+    //     外框 4px 粗边矩形（x=986~1039），内部填充条 x=991~1027 / y=44~58，
+    //     正极头 x=1036~1046 / y=46~56（与外框右边重叠连接）
+    //   → 百分比在电池图标「左边」
+    // 该机型应用运行时系统不绘制状态栏，故自行绘制
+    Text {
+        // 电量百分比（在电池图标左侧）
+        // 系统实测（84%）：字符块 x=919~977 / y=40~59（高 20px，中心 49.5）
+        // 电池图标：x=986~1035 / y=37~65（高 29px，中心 51）
+        // → 文字中心应比图标中心高 1.5px，实测偏差 1.5px 即为一致
+        // 系统用 Kindle 专用字体（字形更宽），思源黑体 无法完全一致，
+        // 这里保证右边缘对齐 977、字高接近系统
+        x: 910px * root.sx; y: 40px * root.sy; width: 67px * root.sx; height: 24px * root.sy;
+        text: root.dev_battery_percent >= 0 ? root.dev_battery_percent + "%" : "";
+        font-size: 26px * root.sx;
+        color: black;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        // 电池外框（4px 粗边矩形，系统实测：x=986~1039 / y=37~65，
+        // 其中左边框 x=986~989、右边框 x=1032~1035）
+        x: 986px * root.sx; y: 37px * root.sy; width: 50px * root.sx; height: 29px * root.sy;
+        visible: root.dev_battery_percent >= 0;
+        border-width: 4px * root.sx;
+        border-color: black;
+        background: transparent;
+    }
+    Rectangle {
+        // 电量填充条：随电量线性变化（Amazon 手册："less of the battery indicator will be filled in"）
+        // 实测标定：87% 时填充条 x=993~1023（31px）→ 宽度 = round(pct/100 * 36)
+        // 起点固定 x=993（左侧内缩 7px），100% 时宽 36px（x=993~1028），右侧留 3px
+        x: 993px * root.sx; y: 44px * root.sy;
+        width: Math.max(0, Math.min(100, root.dev_battery_percent)) * 0.36px * root.sx;
+        height: 14px * root.sy;
+        visible: root.dev_battery_percent >= 0;
+        background: black;
+    }
+    Rectangle {
+        // 正极头：从外框右缘(右边框外侧 1036)向右伸出，不与右边框重叠。
+        // 原来 x=1032 与右边框(1032~1036)重叠 4px，Oasis3 上 border 按 sx 放大后正极头看起来陷进框里。
+        x: 1036px * root.sx; y: 46px * root.sy; width: 7px * root.sx; height: 11px * root.sy;
+        visible: root.dev_battery_percent >= 0;
+        background: black;
+    }
+    Image {
+        // 充电标记：电池内的白色闪电（Kindle 系统规范行为，充电时显示）
+        // 高度与电池内部填充条一致（14px），避免黑色底图越出填充区下沿
+        x: 1004px * root.sx; y: 44px * root.sy; width: 16px * root.sx; height: 14px * root.sy;
+        visible: root.dev_battery_percent >= 0 && root.dev_battery_charging;
+        source: @image-url("icons/charging.png");
+    }
+
+    Text {
+        x: 66px * root.sx; y: 96px * root.sy;
+        text: root.ampm;
+        font-size: 38px * root.sx;
+        color: #555550;
+    }
+    // 天气：文字右边界 910px，紧贴自绘电量文字（x=910 起）左侧。
+    // 30px 思源黑体 下最长组合（如"长沙 -10℃ 零星小雨"）实测 268px，
+    // 文字框需 ≥269px。原布局 x=646/w=224 会截断最后一字，故整体左移 30px 并加宽。
+    Image {
+        x: 566px * root.sx; y: 92px * root.sy; width: 44px * root.sx; height: 44px * root.sy;
+        source: root.weather_symbol;
+    }
+    Text {
+        x: 616px * root.sx; y: 92px * root.sy; width: 294px * root.sx; height: 44px * root.sy;
+        text: root.city + " " + root.weather_brief;
+        font-size: 30px * root.sx;
+        color: #333330;
+        vertical-alignment: center;
+    }
+    // 时钟拆成 时/冒号/分 三个 Text：旧 STHeiti 的冒号字形偏右、数字"1"右侧留白大，
+    // 单个字符串渲染时冒号会贴向分钟，独立定位可精确居中。
+    // 思源黑体 数字等宽（132px 下 advance 75.2px）、冒号居中，但保留三段式便于按墨迹边缘微调。
+    Text {
+        x: 150px * root.sx; y: 128px * root.sy; width: 148px * root.sx;
+        text: root.clock_h;
+        font-size: 132px * root.sx;
+        font-weight: 700;
+        color: root.clock_color;
+        horizontal-alignment: right;
+    }
+    Text {
+        // 冒号字形墨迹中心比数字低约 14px（132px 下实测：数字墨迹中心 y≈48.6、冒号 y≈34.8），
+        // 垂直上移补偿；字体按 sx 缩放，故用 sx 而不是 sy。
+        x: (298px + root.colon-offset * 1px) * root.sx; y: 128px * root.sy - 14px * root.sx; width: 36px * root.sx;
+        text: ":";
+        font-size: 132px * root.sx;
+        font-weight: 700;
+        color: root.clock_color;
+        horizontal-alignment: center;
+    }
+    Text {
+        x: 334px * root.sx; y: 128px * root.sy; width: 148px * root.sx;
+        text: root.clock_m;
+        font-size: 132px * root.sx;
+        font-weight: 700;
+        color: root.clock_color;
+        horizontal-alignment: left;
+    }
+    Text {
+        x: 560px * root.sx; y: 140px * root.sy; width: 464px * root.sx;
+        text: root.date_text;
+        font-size: 44px * root.sx;
+        color: #000000;
+        horizontal-alignment: right;
+    }
+    Text {
+        x: 560px * root.sx; y: 200px * root.sy; width: 464px * root.sx;
+        text: root.weekday_text;
+        font-size: 44px * root.sx;
+        color: #000000;
+        horizontal-alignment: right;
+    }
+    Rectangle { x: 44px * root.sx; y: 296px * root.sy; width: 984px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+    // ================= 第二行：万年历（y 290~760） =================
+    Text {
+        x: 400px * root.sx; y: 316px * root.sy; width: 272px * root.sx;
+        text: root.calendar_title;
+        font-size: 42px * root.sx;
+        font-weight: 700;
+        color: #000000;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        x: 60px * root.sx; y: 312px * root.sy; width: 70px * root.sx; height: 60px * root.sy;
+        TouchArea {clicked => {root.prev_month();}}
+        Text {text: "‹"; font-size: 52px * root.sx; color: #000000; horizontal-alignment: center; vertical-alignment: center;}
+    }
+    Rectangle {
+        x: 942px * root.sx; y: 312px * root.sy; width: 70px * root.sx; height: 60px * root.sy;
+        TouchArea {clicked => {root.next_month();}}
+        Text {text: "›"; font-size: 52px * root.sx; color: #000000; horizontal-alignment: center; vertical-alignment: center;}
+    }
+
+    // 星期表头
+    Text { x: 74px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "日"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 206px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "一"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 338px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "二"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 470px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "三"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 602px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "四"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 734px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "五"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+    Text { x: 866px * root.sx; y: 382px * root.sy; width: 132px * root.sx; text: "六"; font-size: 30px * root.sx; color: #757570; horizontal-alignment: center; }
+
+    // 日期网格：Rust 侧按实际行数灌入（35 或 42 格），这里按 7 列排布
+    for cell[i] in root.calendar_cells : Rectangle {
+        x: 74px * root.sx + Math.mod(i, 7) * 132px * root.sx;
+        y: 416px * root.sy + Math.floor(i / 7) * 70px * root.sy;
+        width: 132px * root.sx;
+        height: 80px * root.sy;
+        Rectangle {
+            x: 36px * root.sx; y: 0px * root.sy; width: 60px * root.sx; height: 70px * root.sy;
+            border-radius: 11px * root.sx;
+            background: cell.is_today ? #000000 : transparent;
+        }
+        Text {
+            x: 0px * root.sx; y: 0px * root.sy; width: 132px * root.sx; height: 42px * root.sy;
+            text: cell.day;
+            font-size: 38px * root.sx;
+            color: cell.is_today ? white : (cell.in_month ? #000000 : #aaaaa4);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 0px * root.sx; y: 40px * root.sy; width: 132px * root.sx; height: 28px * root.sy;
+            text: cell.lunar;
+            font-size: 20px * root.sx;
+            color: cell.is_today ? white : (cell.in_month ? #757570 : #bdbdb6);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle { x: 44px * root.sx; y: 846px * root.sy; width: 984px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+    // ================= 第三行：待办（y 860~1350） =================
+    Text {
+        x: 44px * root.sx; y: 866px * root.sy;
+        text: "待办事项";
+        font-size: 32px * root.sx;
+        font-weight: 700;
+        color: #000000;
+    }
+    Text {
+        x: 230px * root.sx; y: 870px * root.sy;
+        text: "已完成 " + root.todo_done_text + "/" + root.todo_total_text;
+        font-size: 24px * root.sx;
+        color: #757570;
+    }
+    // 待办翻页（仅 >5 条时由 Rust 侧控制可见性）
+    Rectangle {
+        x: 800px * root.sx; y: 864px * root.sy; width: 60px * root.sx; height: 50px * root.sy;
+        visible: root.todo_has_prev;
+        TouchArea {clicked => {root.todo_prev_page();}}
+        Text {text: "‹"; font-size: 38px * root.sx; color: #555550; horizontal-alignment: center; vertical-alignment: center;}
+    }
+    Text {
+        // 与左右翻页按钮同高同中心线（y=864,height=50 → 中心 y=889），
+        // 保证页码与箭头在同一水平线上
+        x: 860px * root.sx; y: 864px * root.sy; width: 80px * root.sx; height: 50px * root.sy;
+        text: root.todo_page_text;
+        font-size: 24px * root.sx;
+        color: #555550;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 940px * root.sx; y: 864px * root.sy; width: 60px * root.sx; height: 50px * root.sy;
+        visible: root.todo_has_next;
+        TouchArea {clicked => {root.todo_next_page();}}
+        Text {text: "›"; font-size: 38px * root.sx; color: #555550; horizontal-alignment: center; vertical-alignment: center;}
+    }
+
+    // 待办列表：Rust 侧把「主项 + 其细项」扁平化成渲染行灌入。
+    //   kind=0 主项（行高 84px）：大复选框 + 文字 + 完成日期时间
+    //   kind=1 细项（行高 54px）：缩进 + ①②③ 标记 + 小复选框 + 文字 + 完成日期时间
+    // 每行 y 由 Rust 累加到 item.row_y，这里统一叠加基准 911px。
+    for item[i] in root.todo_items : Rectangle {
+        x: 44px * root.sx;
+        y: (911px + item.row_y) * root.sy;
+        width: 984px * root.sx;
+        height: item.kind == 0 ? 72px * root.sy : 48px * root.sy;
+        TouchArea {
+            clicked => {
+                if (item.kind == 0) {
+                    root.todo_toggled(item.todo_index);
+                } else {
+                    root.todo_sub_toggled(item.todo_index, item.sub_index);
+                }
+            }
+        }
+
+        // ============ 主项 ============
+        Rectangle {
+            visible: item.kind == 0 && item.done;
+            x: 6px * root.sx; y: 22px * root.sy; width: 40px * root.sx; height: 40px * root.sy;
+            border-radius: 8px * root.sx;
+            background: #000000;
+        }
+        Rectangle {
+            visible: item.kind == 0 && !item.done;
+            x: 6px * root.sx; y: 22px * root.sy; width: 40px * root.sx; height: 40px * root.sy;
+            border-radius: 8px * root.sx;
+            background: transparent;
+            border-width: 3px * root.sx;
+            border-color: #555550;
+        }
+        Image {
+            visible: item.kind == 0 && item.done;
+            x: 6px * root.sx; y: 22px * root.sy; width: 40px * root.sx; height: 40px * root.sy;
+            source: @image-url("icons/check.png");
+        }
+        // 半选态：空框 + 中间横杠（有子项且部分完成）
+        Rectangle {
+            visible: item.kind == 0 && item.partial && !item.done;
+            x: 13px * root.sx; y: 39px * root.sy; width: 26px * root.sx; height: 6px * root.sy;
+            border-radius: 3px * root.sx;
+            background: #555550;
+        }
+        Text {
+            visible: item.kind == 0;
+            x: 76px * root.sx; y: 12px * root.sy; width: 530px * root.sx; height: 52px * root.sy;
+            text: item.text;
+            font-size: 34px * root.sx;
+            color: item.done ? #757570 : #000000;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            visible: item.kind == 0 && item.done;
+            x: 76px * root.sx; y: 42px * root.sy; width: min(item.strike_width, 530px * root.sx); height: 2px * root.sy;
+            background: #757570;
+        }
+
+        // ============ 细项（缩进 + 圈号标记）============
+        Text {
+            visible: item.kind == 1;
+            x: 44px * root.sx; y: 8px * root.sy; width: 34px * root.sx; height: 40px * root.sy;
+            text: item.mark;
+            font-size: 28px * root.sx;
+            color: item.done ? #999993 : #555550;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            visible: item.kind == 1 && item.done;
+            x: 84px * root.sx; y: 11px * root.sy; width: 32px * root.sx; height: 32px * root.sy;
+            border-radius: 6px * root.sx;
+            background: #000000;
+        }
+        Rectangle {
+            visible: item.kind == 1 && !item.done;
+            x: 84px * root.sx; y: 11px * root.sy; width: 32px * root.sx; height: 32px * root.sy;
+            border-radius: 6px * root.sx;
+            background: transparent;
+            border-width: 2px * root.sx;
+            border-color: #757570;
+        }
+        Image {
+            visible: item.kind == 1 && item.done;
+            x: 84px * root.sx; y: 11px * root.sy; width: 32px * root.sx; height: 32px * root.sy;
+            source: @image-url("icons/check.png");
+        }
+        Text {
+            visible: item.kind == 1;
+            x: 130px * root.sx; y: 6px * root.sy; width: 474px * root.sx; height: 42px * root.sy;
+            text: item.text;
+            font-size: 28px * root.sx;
+            color: item.done ? #999993 : #333330;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            visible: item.kind == 1 && item.done;
+            x: 130px * root.sx; y: 30px * root.sy; width: min(item.strike_width, 474px * root.sx); height: 2px * root.sy;
+            background: #999993;
+        }
+
+        // ============ 完成日期时间（全屏统一左对齐列）============
+        // 格式 "YYYY-MM-DD HH:MM"（16 字符，约 195px 宽）。
+        // 所有主项/细项的日期统一从 x=620px 起、左对齐，保证整屏同一竖直列；
+        // 右缘 620+222=842，留足右边距不贴屏幕。待办文字 width 相应收紧到
+        // 主项 530px / 细项 474px，避免长文字压到日期列。
+        Text {
+            x: 620px * root.sx; y: 12px * root.sy; width: 222px * root.sx; height: 40px * root.sy;
+            text: item.done_at;
+            font-size: 22px * root.sx;
+            color: #999993;
+            horizontal-alignment: left;
+            vertical-alignment: center;
+        }
+    }
+
+    // ================= 底部：左下角状态标识 + 右下角四图标 =================
+    Rectangle { x: 44px * root.sx; y: 1362px * root.sy; width: 984px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+    // 左下角：设备运行/休眠状态
+    Text {
+        x: 44px * root.sx; y: 1386px * root.sy; width: 300px * root.sx; height: 44px * root.sy;
+        text: root.power_state_text;
+        font-size: 26px * root.sx;
+        color: #757570;
+        vertical-alignment: center;
+    }
+
+    // 右下角五图标：夜间 / 背光 / 设置 / 刷新 / 退出
+    // 放大并上移，便于手指点击（下凹屏幕边缘不易点中）
+    Rectangle {
+        // 夜间模式（月亮图标，位于灯泡左边）
+        // 图标尺寸与其余四个保持一致：只按 sx/sy 定位，不按 sx/sy 放大。
+        // （Oasis3 sx≈1.179，若这里再乘一次，月亮图标会比灯泡大一圈。）
+        x: 711px * root.sx; y: 1376px * root.sy; width: 68px; height: 68px;
+        TouchArea {clicked => {root.night_toggle();}}
+        Image {x: 4px; y: 4px; width: 60px; height: 60px; source: @image-url("icons/night.png");}
+        // 夜间模式开启时在图标下方加一条指示线
+        Rectangle {
+            x: 24px; y: 62px; width: 20px; height: 4px;
+            visible: root.night_mode;
+            background: #000000;
+            border-radius: 2px;
+        }
+    }
+    Rectangle {
+        // 背光开关（灯泡图标）
+        x: 779px * root.sx; y: 1376px * root.sy; width: 68px; height: 68px;
+        TouchArea {clicked => {root.backlight_toggle();}}
+        Image {x: 4px; y: 4px; width: 60px; height: 60px; source: @image-url("icons/light.png");}
+        // 背光开启时在图标下方加一条指示线
+        Rectangle {
+            x: 24px; y: 62px; width: 20px; height: 4px;
+            visible: root.backlight_on;
+            background: #000000;
+            border-radius: 2px;
+        }
+    }
+    Rectangle {
+        x: 851px * root.sx; y: 1376px * root.sy; width: 68px; height: 68px;
+        TouchArea {clicked => {root.settings_requested();}}
+        Image {x: 4px; y: 4px; width: 60px; height: 60px; source: @image-url("icons/setup.png");}
+    }
+    Rectangle {
+        x: 923px * root.sx; y: 1376px * root.sy; width: 68px; height: 68px;
+        TouchArea {clicked => {root.refresh_requested();}}
+        Image {x: 4px; y: 4px; width: 60px; height: 60px; source: @image-url("icons/refresh.png");}
+    }
+    Rectangle {
+        x: 995px * root.sx; y: 1376px * root.sy; width: 68px; height: 68px;
+        TouchArea {clicked => {root.quit_requested();}}
+        Image {x: 4px; y: 4px; width: 60px; height: 60px; source: @image-url("icons/exist.png");}
+    }
+
+    // ================= 亮度 / 色温 弹出框 =================
+    // 点灯泡按钮弹出，浮在按钮正上方（灯泡中心 x=813，框底 y=1360）。
+    // 触摸框外或 7 秒无调节自动收起。
+    // 蒙层：全屏 TouchArea，仅弹窗打开时接收点击 → 关闭弹窗。
+    TouchArea {
+        x: 0px * root.sx; y: 0px * root.sy; width: 1072px * root.sx; height: 1448px * root.sy;
+        visible: root.light_popup_open;
+        clicked => { root.light_popup_close(); }
+    }
+
+    // ---- 2022（无自然光）：窄圆角边框，单条亮度，居中于灯泡 x=813 ----
+    Rectangle {
+        x: 743px * root.sx; y: 980px * root.sy; width: 140px * root.sx; height: 380px * root.sy;
+        visible: root.light_popup_open && !root.amber_available;
+        background: white; border-width: 2px * root.sx; border-color: #000000;
+        border-radius: 30px * root.sx;
+    }
+    Text {
+        x: 743px * root.sx; y: 1004px * root.sy; width: 140px * root.sx; height: 30px * root.sy;
+        text: "亮度"; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && !root.amber_available;
+    }
+    Rectangle {
+        // 竖直轨道（粗竖线）
+        x: 810px * root.sx; y: 1038px * root.sy; width: 6px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && !root.amber_available;
+        background: #000000;
+    }
+    Rectangle {
+        // 实心圆点滑块：左上角 y = 1038 + 220*(1-ratio)，顶端=24档、底端=0档
+        x: 796px * root.sx;
+        y: 1038px * root.sy + 220px * root.sy * (1 - root.backlight_ratio);
+        width: 34px * root.sx; height: 34px * root.sy;
+        visible: root.light_popup_open && !root.amber_available;
+        border-radius: 17px * root.sx; background: #000000;
+    }
+    Text {
+        x: 743px * root.sx; y: 1300px * root.sy; width: 140px * root.sx; height: 32px * root.sy;
+        text: root.backlight_level_text; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && !root.amber_available;
+    }
+    TouchArea {
+        // mouse-y 为轨道内偏移（物理），除以 sy 还原设计坐标后交给 Rust
+        x: 783px * root.sx; y: 1038px * root.sy; width: 60px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && !root.amber_available;
+        clicked => { root.backlight_release(self.mouse-y / 1px / root.sy); }
+        moved => { root.backlight_drag(self.mouse-y / 1px / root.sy); }
+    }
+
+    // ---- Oasis3（有自然光）：圆角框，两条滑条左右等分（中心 x=738 / 888）----
+    Rectangle {
+        x: 663px * root.sx; y: 980px * root.sy; width: 300px * root.sx; height: 380px * root.sy;
+        visible: root.light_popup_open && root.amber_available;
+        background: white; border-width: 2px * root.sx; border-color: #000000;
+        border-radius: 30px * root.sx;
+    }
+    // 色温（左，中心 x=738）
+    Text {
+        x: 678px * root.sx; y: 1004px * root.sy; width: 120px * root.sx; height: 30px * root.sy;
+        text: "色温"; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && root.amber_available;
+    }
+    Rectangle {
+        x: 735px * root.sx; y: 1038px * root.sy; width: 6px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && root.amber_available; background: #000000;
+    }
+    Rectangle {
+        x: 721px * root.sx;
+        y: 1038px * root.sy + 220px * root.sy * (1 - root.amber_ratio);
+        width: 34px * root.sx; height: 34px * root.sy;
+        visible: root.light_popup_open && root.amber_available;
+        border-radius: 17px * root.sx; background: #000000;
+    }
+    Text {
+        x: 678px * root.sx; y: 1300px * root.sy; width: 120px * root.sx; height: 32px * root.sy;
+        text: root.amber_level_text; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && root.amber_available;
+    }
+    TouchArea {
+        x: 708px * root.sx; y: 1038px * root.sy; width: 60px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && root.amber_available;
+        clicked => { root.amber_release(self.mouse-y / 1px / root.sy); }
+        moved => { root.amber_drag(self.mouse-y / 1px / root.sy); }
+    }
+    // 亮度（右，中心 x=888）
+    Text {
+        x: 828px * root.sx; y: 1004px * root.sy; width: 120px * root.sx; height: 30px * root.sy;
+        text: "亮度"; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && root.amber_available;
+    }
+    Rectangle {
+        x: 885px * root.sx; y: 1038px * root.sy; width: 6px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && root.amber_available; background: #000000;
+    }
+    Rectangle {
+        x: 871px * root.sx;
+        y: 1038px * root.sy + 220px * root.sy * (1 - root.backlight_ratio);
+        width: 34px * root.sx; height: 34px * root.sy;
+        visible: root.light_popup_open && root.amber_available;
+        border-radius: 17px * root.sx; background: #000000;
+    }
+    Text {
+        x: 828px * root.sx; y: 1300px * root.sy; width: 120px * root.sx; height: 32px * root.sy;
+        text: root.backlight_level_text; font-size: 26px * root.sx; color: #000000;
+        horizontal-alignment: center; vertical-alignment: center;
+        visible: root.light_popup_open && root.amber_available;
+    }
+    TouchArea {
+        x: 858px * root.sx; y: 1038px * root.sy; width: 60px * root.sx; height: 254px * root.sy;
+        visible: root.light_popup_open && root.amber_available;
+        clicked => { root.backlight_release(self.mouse-y / 1px / root.sy); }
+        moved => { root.backlight_drag(self.mouse-y / 1px / root.sy); }
+    }
+
+    // ================= 设置弹窗（覆盖层） =================
+    // 覆盖整屏，点「完成」关闭。选项全部为触摸选择，无需键盘。
+    Rectangle {
+        x: 0px * root.sx; y: 0px * root.sy; width: 1072px * root.sx; height: 1448px * root.sy;
+        visible: root.settings_open;
+        background: white;
+
+        // 标题栏
+        Text {
+            x: 44px * root.sx; y: 68px * root.sy; width: 600px * root.sx; height: 60px * root.sy;
+            text: "设置";
+            font-size: 52px * root.sx;
+            font-weight: 700;
+            color: #000000;
+        }
+        // 关于入口：标题栏右侧，只显示图标；右缘对齐下方分隔线右缘(1028)，垂直中心与「设置」对齐
+        Rectangle {
+            x: 980px * root.sx; y: 74px * root.sy; width: 48px; height: 48px;
+            TouchArea { clicked => { root.about_requested(); } }
+            Image { x: 0px; y: 0px; width: 48px; height: 48px; source: @image-url("icons/about.png"); }
+        }
+        Rectangle { x: 44px * root.sx; y: 138px * root.sy; width: 984px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+        // ---------- 时间刷新间隔 ----------
+        Text {
+            x: 44px * root.sx; y: 170px * root.sy; width: 700px * root.sx; height: 44px * root.sy;
+            text: "时间刷新间隔";
+            font-size: 34px * root.sx;
+            font-weight: 700;
+            color: #000000;
+        }
+        // 5 个选项：每分钟 / 每五分钟 / 每十分钟 / 每半小时 / 每小时
+        for label[i] in ["每分钟", "每五分钟", "每十分钟", "每半小时", "每小时"] : Rectangle {
+            x: 44px * root.sx + i * 196px * root.sx; y: 224px * root.sy; width: 180px * root.sx; height: 76px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            background: root.clock_interval == [60, 300, 600, 1800, 3600][i] ? #000000 : transparent;
+            TouchArea { clicked => { root.settings_pick_clock([60, 300, 600, 1800, 3600][i]); } }
+            Text {
+                x: 0px * root.sx; y: 0px * root.sy; width: 180px * root.sx; height: 76px * root.sy;
+                text: label;
+                font-size: 28px * root.sx;
+                color: root.clock_interval == [60, 300, 600, 1800, 3600][i] ? white : #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        // ---------- 天气刷新间隔 ----------
+        Text {
+            x: 44px * root.sx; y: 336px * root.sy; width: 700px * root.sx; height: 44px * root.sy;
+            text: "天气刷新间隔";
+            font-size: 34px * root.sx;
+            font-weight: 700;
+            color: #000000;
+        }
+        // 2 个选项：每天 / 每半天
+        for label[i] in ["每天", "每半天"] : Rectangle {
+            x: 44px * root.sx + i * 196px * root.sx; y: 390px * root.sy; width: 180px * root.sx; height: 76px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            background: root.weather_interval == [86400, 43200][i] ? #000000 : transparent;
+            TouchArea { clicked => { root.settings_pick_weather([86400, 43200][i]); } }
+            Text {
+                x: 0px * root.sx; y: 0px * root.sy; width: 180px * root.sx; height: 76px * root.sy;
+                text: label;
+                font-size: 28px * root.sx;
+                color: root.weather_interval == [86400, 43200][i] ? white : #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // 天气城市下拉框：显示当前城市 + 向下三角，点击打开城市选择面板
+        Rectangle {
+            x: 436px * root.sx; y: 390px * root.sy; width: 240px * root.sx; height: 76px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            TouchArea { clicked => { root.city_panel_open_requested(); } }
+            Text {
+                x: 20px * root.sx; y: 0px * root.sy; width: 190px * root.sx; height: 76px * root.sy;
+                text: root.weather_city;
+                font-size: 28px * root.sx;
+                color: #000000;
+                vertical-alignment: center;
+            }
+            // 向下三角（SVG 三角转成的 PNG，避免旋转属性限制）
+            Image {
+                x: 208px * root.sx; y: 33px * root.sy; width: 20px * root.sx; height: 14px * root.sy;
+                source: @image-url("icons/arrow_down.png");
+            }
+        }
+
+        // ---------- SSH 远程登录 ----------
+        Text {
+            x: 44px * root.sx; y: 500px * root.sy; width: 700px * root.sx; height: 44px * root.sy;
+            text: "SSH 远程登录";
+            font-size: 34px * root.sx;
+            font-weight: 700;
+            color: #000000;
+        }
+        // 开关按钮
+        Rectangle {
+            x: 44px * root.sx; y: 560px * root.sy; width: 180px * root.sx; height: 70px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            background: root.ssh_enabled ? #000000 : transparent;
+            TouchArea { clicked => { root.ssh_toggle(); } }
+            Text {
+                x: 0px * root.sx; y: 0px * root.sy; width: 180px * root.sx; height: 70px * root.sy;
+                text: root.ssh_enabled ? "已开启" : "已关闭";
+                font-size: 28px * root.sx;
+                color: root.ssh_enabled ? white : #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // 免密勾选框：用实心/空心区分（不用 ✓ 字符，避免字体子集缺字导致显示空白）
+        Rectangle {
+            x: 260px * root.sx; y: 565px * root.sy; width: 36px * root.sx; height: 36px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 6px * root.sx;
+            background: root.ssh_no_password ? #000000 : transparent;
+            TouchArea { clicked => { root.ssh_no_password_toggle(); } }
+        }
+        Text {
+            x: 306px * root.sx; y: 565px * root.sy; width: 300px * root.sx; height: 36px * root.sy;
+            text: "免密登录";
+            font-size: 28px * root.sx;
+            color: #000000;
+            vertical-alignment: center;
+        }
+        // 信息行（SSH 开启后显示连接信息）
+        Text {
+            x: 44px * root.sx; y: 656px * root.sy; width: 900px * root.sx; height: 34px * root.sy;
+            text: root.ssh_enabled ? ("IP：" + root.ssh_ip) : "";
+            font-size: 26px * root.sx;
+            color: #757570;
+        }
+        Text {
+            x: 44px * root.sx; y: 690px * root.sy; width: 900px * root.sx; height: 34px * root.sy;
+            text: root.ssh_enabled ? ("端口：" + root.ssh_port) : "";
+            font-size: 26px * root.sx;
+            color: #757570;
+        }
+        Text {
+            x: 44px * root.sx; y: 724px * root.sy; width: 900px * root.sx; height: 34px * root.sy;
+            text: root.ssh_enabled ? "用户名：root" : "";
+            font-size: 26px * root.sx;
+            color: #757570;
+        }
+        Text {
+            visible: root.ssh_enabled;
+            x: 44px * root.sx; y: 758px * root.sy; width: 900px * root.sx; height: 34px * root.sy;
+            text: root.ssh_no_password ? "密码：免密登录（无需密码）" : ("密码：" + root.ssh_password);
+            font-size: 26px * root.sx;
+            color: #757570;
+        }
+
+        // ---------- Web 管理 ----------
+        Text {
+            x: 44px * root.sx; y: 826px * root.sy; width: 700px * root.sx; height: 44px * root.sy;
+            text: "Web 管理";
+            font-size: 34px * root.sx;
+            font-weight: 700;
+            color: #000000;
+        }
+        Rectangle {
+            x: 44px * root.sx; y: 886px * root.sy; width: 180px * root.sx; height: 70px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            background: root.web_enabled ? #000000 : transparent;
+            TouchArea { clicked => { root.web_toggle(); } }
+            Text {
+                x: 0px * root.sx; y: 0px * root.sy; width: 180px * root.sx; height: 70px * root.sy;
+                text: root.web_enabled ? "已开启" : "已关闭";
+                font-size: 28px * root.sx;
+                color: root.web_enabled ? white : #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        // 链接地址（开启后显示）
+        Text {
+            visible: root.web_enabled;
+            x: 44px * root.sx; y: 976px * root.sy; width: 984px * root.sx; height: 36px * root.sy;
+            text: root.web_url;
+            font-size: 26px * root.sx;
+            color: #757570;
+        }
+        // 二维码（开启后显示）——放大到 240px，手机扫码更容易
+        Image {
+            visible: root.web_enabled;
+            x: 44px * root.sx; y: 1022px * root.sy; width: 240px * root.sx; height: 240px * root.sy;
+            source: root.qr_image;
+            image-rendering: pixelated;
+        }
+
+        // 完成按钮
+        Rectangle {
+            x: 806px * root.sx; y: 1330px * root.sy; width: 222px * root.sx; height: 76px * root.sy;
+            border-width: 2px * root.sx;
+            border-color: #000000;
+            border-radius: 8px * root.sx;
+            TouchArea { clicked => { root.settings_close(); } }
+            Text {
+                x: 0px * root.sx; y: 0px * root.sy; width: 222px * root.sx; height: 76px * root.sy;
+                text: "完成";
+                font-size: 32px * root.sx;
+                color: #000000;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    // ================= 关于对话框（覆盖层，在设置弹窗之上） =================
+    Rectangle {
+        x: 0px * root.sx; y: 0px * root.sy; width: 1072px * root.sx; height: 1448px * root.sy;
+        visible: root.about_open;
+        background: white;
+
+        // 对话框主体
+        Rectangle {
+            x: 156px * root.sx; y: 240px * root.sy; width: 760px * root.sx; height: 870px * root.sy;
+            background: white;
+            border-width: 3px * root.sx;
+            border-color: #000000;
+            border-radius: 20px * root.sx;
+
+            // 标题「关于」（左对齐、缩小）
+            Text {
+                x: 44px * root.sx; y: 34px * root.sy; width: 200px * root.sx; height: 48px * root.sy;
+                text: "关于";
+                font-size: 40px * root.sx;
+                font-weight: 700;
+                color: #000000;
+                vertical-alignment: center;
+            }
+            // 右上角关闭按钮（圆圈 X 图标，尺寸固定不乘 sx 保持清晰）
+            Rectangle {
+                x: 668px * root.sx; y: 32px * root.sy; width: 48px; height: 48px;
+                TouchArea { clicked => { root.about_close(); } }
+                Image { x: 0px; y: 0px; width: 48px; height: 48px; source: @image-url("icons/close.png"); }
+            }
+            // 分隔线
+            Rectangle { x: 40px * root.sx; y: 104px * root.sy; width: 680px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+            // 信息区（标签 + 值）
+            Text { x: 48px * root.sx; y: 128px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "程序名称"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 128px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: "我的日历"; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+            Text { x: 48px * root.sx; y: 174px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "版本号"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 174px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: root.about_version; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+            Text { x: 48px * root.sx; y: 220px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "机型"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 220px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: root.about_model; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+            Text { x: 48px * root.sx; y: 266px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "系统"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 266px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: root.about_system; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+            Text { x: 48px * root.sx; y: 312px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "固件"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 312px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: root.about_firmware; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+            Text { x: 48px * root.sx; y: 358px * root.sy; width: 180px * root.sx; height: 40px * root.sy; text: "编译日期"; font-size: 28px * root.sx; color: #757570; vertical-alignment: center; }
+            Text { x: 240px * root.sx; y: 358px * root.sy; width: 460px * root.sx; height: 40px * root.sy; text: root.about_build_date; font-size: 28px * root.sx; color: #000000; vertical-alignment: center; }
+
+            // 分隔线
+            Rectangle { x: 40px * root.sx; y: 420px * root.sy; width: 680px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+            // 打赏作者
+            Text {
+                x: 0px * root.sx; y: 448px * root.sy; width: 760px * root.sx; height: 44px * root.sy;
+                text: "— 打赏作者 —";
+                font-size: 34px * root.sx;
+                font-weight: 700;
+                color: #a63a28;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            // 两个收款码并排（支付宝左、微信右；pixelated 保持码点清晰）
+            Image { x: 72px * root.sx; y: 500px * root.sy; width: 292px * root.sx; height: 290px * root.sy; source: @image-url("qr/alipay.png"); image-rendering: pixelated; }
+            Image { x: 404px * root.sx; y: 500px * root.sy; width: 284px * root.sx; height: 290px * root.sy; source: @image-url("qr/wechat.png"); image-rendering: pixelated; }
+            Text { x: 72px * root.sx; y: 800px * root.sy; width: 292px * root.sx; height: 36px * root.sy; text: "支付宝"; font-size: 26px * root.sx; color: #000000; horizontal-alignment: center; vertical-alignment: center; }
+            Text { x: 404px * root.sx; y: 800px * root.sy; width: 284px * root.sx; height: 36px * root.sy; text: "微信"; font-size: 26px * root.sx; color: #000000; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+
+    // ================= 城市选择面板（覆盖层，在设置弹窗之上） =================
+    Rectangle {
+        x: 0px * root.sx; y: 0px * root.sy; width: 1072px * root.sx; height: 1448px * root.sy;
+        visible: root.city_panel_open;
+        background: white;
+
+        // 对话框主体
+        Rectangle {
+            x: 156px * root.sx; y: 300px * root.sy; width: 760px * root.sx; height: 700px * root.sy;
+            background: white;
+            border-width: 3px * root.sx;
+            border-color: #000000;
+            border-radius: 20px * root.sx;
+
+            // 标题（左对齐）
+            Text {
+                x: 44px * root.sx; y: 36px * root.sy; width: 500px * root.sx; height: 56px * root.sy;
+                text: "选择城市";
+                font-size: 40px * root.sx;
+                font-weight: 700;
+                color: #000000;
+            }
+            // 右上角关闭 X
+            Rectangle {
+                x: 684px * root.sx; y: 32px * root.sy; width: 40px * root.sx; height: 40px * root.sy;
+                TouchArea { clicked => { root.city_panel_close(); } }
+                Image { x: 0px; y: 0px; width: 40px; height: 40px; source: @image-url("icons/close.png"); }
+            }
+            Rectangle { x: 40px * root.sx; y: 108px * root.sy; width: 680px * root.sx; height: 2px * root.sy; background: #b8b8b2; }
+
+            // 15 个预设城市：3 列 × 5 行（窗口 700px 不变，第 5 行底 614px 仍在窗口内）
+            for city[i] in ["北京", "上海", "广州", "深圳", "成都", "杭州", "武汉", "西安", "南京", "重庆", "天津", "长沙", "岳阳", "郑州", "济南"] : Rectangle {
+                x: 60px * root.sx + Math.mod(i, 3) * 224px * root.sx;
+                y: 140px * root.sy + Math.floor(i / 3) * 100px * root.sy;
+                width: 200px * root.sx; height: 74px * root.sy;
+                border-width: 2px * root.sx;
+                border-color: #000000;
+                border-radius: 8px * root.sx;
+                background: root.weather_city == city ? #000000 : transparent;
+                TouchArea { clicked => { root.city_picked(city); } }
+                Text {
+                    x: 0px * root.sx; y: 0px * root.sy; width: 200px * root.sx; height: 74px * root.sy;
+                    text: city;
+                    font-size: 28px * root.sx;
+                    color: root.weather_city == city ? white : #000000;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
